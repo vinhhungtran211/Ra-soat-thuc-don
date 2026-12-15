@@ -81,8 +81,8 @@ td.nb{white-space:nowrap}
     <div class="drops">
       <div>
         <label class="drop" id="dropSpec">
-          <b>File danh mục cấu hình kỹ thuật</b>
-          <small>.xlsx có cột Ký mã hiệu và Cấu hình, tính năng kỹ thuật. Chọn được nhiều file.</small>
+          <b>File danh mục cấu hình kỹ thuật (tùy chọn)</b>
+          <small>.xlsx có cột Ký mã hiệu và Cấu hình, tính năng kỹ thuật. Không tải thì app chỉ kiểm tra tỉ lệ %, công thức và thành phần thực phẩm; tải thì kiểm tra thêm kcal, P, L, G theo cấu hình. Chọn được nhiều file.</small>
           <div class="st">Bấm để chọn hoặc kéo thả file vào đây</div>
           <input type="file" id="fSpec" accept=".xlsx" multiple>
         </label>
@@ -667,9 +667,9 @@ $('selCode').addEventListener('change',render);
 $('onlyBad').addEventListener('change',render);
 
 function run(){
-  if(!S.spec || !S.menus){ $('resCard').classList.add('hidden'); return; }
+  if(!S.menus){ $('resCard').classList.add('hidden'); return; }
   const tv=(id,d)=>{const x=parseFloat($(id).value);return isNaN(x)||x<0?d:x;};
-  S.result = C.review(S.spec, S.menus, { ratio: ratio(), checkDay: $('chkDay').checked, tol:{ g:tv('tolG',1), pct:tv('tolP',1), E:tv('tolE',0) }, ref:S.ref, tolFood:{ E:tv('tolFE',1), g:tv('tolFG',0.1) } });
+  S.result = C.review(S.spec||new Map(), S.menus, { ratio: ratio(), checkDay: $('chkDay').checked, tol:{ g:tv('tolG',1), pct:tv('tolP',1), E:tv('tolE',0) }, ref:S.ref, tolFood:{ E:tv('tolFE',1), g:tv('tolFG',0.1) } });
   const codes = [...new Set(S.result.rows.map(r=>r.code))];
   const cur = $('selCode').value;
   $('selCode').innerHTML = '<option value="">Tất cả</option>' + codes.map(c=>'<option>'+esc(c)+'</option>').join('');
@@ -701,7 +701,7 @@ function rowHtml(r){
   if(r.status==='dat') cmt='<span class="tag ok">Đạt</span>';
   else {
     cmt = '<ul class="cmt">'+r.issues.map(i=>'<li>'+esc(C.describeIssue(i))+'</li>').join('')+r.warns.map(w=>'<li class="cbx" style="color:var(--org)">'+esc(w)+'</li>').join('')+'</ul>';
-    if(!r.hasSpec) cmt += '<div class="note">Chưa có mã '+esc(r.code)+' trong file cấu hình, chỉ kiểm tra tỉ lệ %.</div>';
+    if(!r.hasSpec && S.spec) cmt += '<div class="note">Chưa có mã '+esc(r.code)+' trong file cấu hình, chỉ kiểm tra tỉ lệ %.</div>';
   }
   return '<tr class="'+cls+'"><td><b>'+esc(r.code)+'</b>'+(S.multiMenu&&r.file?'<small>'+esc(r.file)+'</small>':'')+'</td><td>'+esc(r.day)+'</td><td>'+esc(r.meal)+'</td>'+metricCells(r)+'<td>'+cmt+'</td></tr>';
 }
@@ -720,8 +720,8 @@ function render(){
   // tóm tắt theo mã
   const codes=[...new Set(all.map(r=>r.code))];
   $('byCode').innerHTML = '<table><tr><th>Mã</th><th>Tên suất ăn</th><th class="n">Số suất</th><th class="n">Lệch</th><th class="n">Cảnh báo</th><th class="n">Đạt</th></tr>'+
-    codes.map(c=>{const rs=all.filter(r=>r.code===c); const sp=S.spec.get(c);
-      return '<tr><td><b>'+esc(c)+'</b></td><td>'+esc(sp?sp.name:'(chưa có trong file cấu hình)')+'</td><td class="n">'+rs.length+'</td><td class="n'+(cnt(rs,'lech')?' bad':'')+'">'+cnt(rs,'lech')+'</td><td class="n">'+cnt(rs,'canhbao')+'</td><td class="n">'+cnt(rs,'dat')+'</td></tr>';}).join('')+'</table>';
+    codes.map(c=>{const rs=all.filter(r=>r.code===c); const sp=S.spec&&S.spec.get(c);
+      return '<tr><td><b>'+esc(c)+'</b></td><td>'+esc(sp?sp.name:(S.spec?'(chưa có trong file cấu hình)':'—'))+'</td><td class="n">'+rs.length+'</td><td class="n'+(cnt(rs,'lech')?' bad':'')+'">'+cnt(rs,'lech')+'</td><td class="n">'+cnt(rs,'canhbao')+'</td><td class="n">'+cnt(rs,'dat')+'</td></tr>';}).join('')+'</table>';
 
   let rows = all.filter(r=>(!code||r.code===code) && (!only||r.status==='lech'));
   const head='<tr><th>Mã</th><th>Thứ</th><th>Bữa</th><th class="n">Năng lượng (kcal)</th><th class="n">Protein (g)</th><th class="n">Lipid (g)</th><th class="n">Carbohydrate (g)</th><th class="n">P (%)</th><th class="n">L (%)</th><th class="n">G (%)</th><th>Nhận xét</th></tr>';
@@ -741,7 +741,8 @@ function render(){
   let ex='';
   if(all.some(r=>r.inferred)) ex += '<div class="warnbox">Dấu * là nhãn ngày hoặc bữa không có trong file bảng tính, app suy ra theo thứ tự các bữa trong sheet. Hãy đối chiếu lại với số dòng trong file nếu cần.</div>';
   if(R.noMenu.length) ex += '<div class="warnbox"><b>Chưa đối chiếu được (có trong cấu hình nhưng không có sheet bảng tính):</b> '+R.noMenu.map(s=>esc(s.code)+(s.name?' ('+esc(s.name)+')':'')).join('; ')+'.</div>';
-  if(R.noSpec.length) ex += '<div class="warnbox"><b>Sheet không có mã trong file cấu hình:</b> '+R.noSpec.map(esc).join(', ')+'. Chỉ kiểm tra tỉ lệ %.</div>';
+  if(!S.spec) ex += '<div class="warnbox"><b>Chưa tải file cấu hình kỹ thuật.</b> App chỉ kiểm tra tỉ lệ P:L:G (%), công thức dòng Tổng và thành phần thực phẩm. Tải thêm file cấu hình ở mục 1 để kiểm tra năng lượng, P, L, G theo gam của từng suất.</div>';
+  if(S.spec && R.noSpec.length) ex += '<div class="warnbox"><b>Sheet không có mã trong file cấu hình:</b> '+R.noSpec.map(esc).join(', ')+'. Chỉ kiểm tra tỉ lệ %.</div>';
   if(S.skipped.length) ex += '<div class="warnbox">Bỏ qua sheet không có mã suất ăn: '+S.skipped.map(esc).join(', ')+'.</div>';
   if(S.specWarn.length) ex += '<div class="warnbox"><b>Lưu ý khi đọc file cấu hình:</b><br>'+S.specWarn.map(esc).join('<br>')+'</div>';
   $('extra').innerHTML = ex;
@@ -796,12 +797,12 @@ async function exportXlsx(){
   const s1=wb.addWorksheet('Tổng hợp');
   s1.addRow(['Mã','Tên suất ăn','Số suất','Lệch','Cảnh báo công thức','Đạt']);
   const codes=[...new Set(R.rows.map(r=>r.code))];
-  for(const c of codes){ const rs=R.rows.filter(r=>r.code===c); const sp=S.spec.get(c);
-    const row=s1.addRow([c,sp?sp.name:'(chưa có trong file cấu hình)',rs.length,rs.filter(r=>r.status==='lech').length,rs.filter(r=>r.status==='canhbao').length,rs.filter(r=>r.status==='dat').length]);
+  for(const c of codes){ const rs=R.rows.filter(r=>r.code===c); const sp=S.spec&&S.spec.get(c);
+    const row=s1.addRow([c,sp?sp.name:(S.spec?'(chưa có trong file cấu hình)':'—'),rs.length,rs.filter(r=>r.status==='lech').length,rs.filter(r=>r.status==='canhbao').length,rs.filter(r=>r.status==='dat').length]);
     if(row.getCell(4).value>0) row.getCell(4).fill=fill(YEL);
   }
   s1.addRow([]);
-  s1.addRow(['File cấu hình: '+S.specName]); s1.addRow(['File bảng tính: '+S.menuName]); s1.addRow(['Dung sai: chênh dưới '+$('tolG').value+' g hoặc dưới '+$('tolP').value+'% so với giới hạn chuẩn thì coi là đạt; kcal dung sai '+$('tolE').value]);
+  s1.addRow(['File cấu hình: '+(S.specName||'(không có, chỉ kiểm tra tỉ lệ %, công thức và thành phần thực phẩm)')]); s1.addRow(['File bảng tính: '+S.menuName]); s1.addRow(['Dung sai: chênh dưới '+$('tolG').value+' g hoặc dưới '+$('tolP').value+'% so với giới hạn chuẩn thì coi là đạt; kcal dung sai '+$('tolE').value]);
   s1.addRow(['Tỉ lệ chuẩn: P '+rangeTxt(ratio().P)+'%, L '+rangeTxt(ratio().L)+'%, G '+rangeTxt(ratio().G)+'%']);
   if(R.noMenu.length) s1.addRow(['Chưa đối chiếu được (không có sheet): '+R.noMenu.map(s=>s.code).join(', ')]);
   s1.columns=[{width:8},{width:60},{width:10},{width:10},{width:20},{width:10}];
