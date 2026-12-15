@@ -196,6 +196,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   'use strict';
 
   const KEYS = ['E', 'P', 'L', 'G'];
+  const colName = (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
   const KEY_NAME = { E: 'Năng lượng', P: 'Protein', L: 'Lipid', G: 'Carbohydrate' };
   const KEY_UNIT = { E: 'kcal', P: 'g', L: 'g', G: 'g' };
   const DEFAULT_RATIO = { P: [14, 20], L: [20, 25], G: [50, 65] };
@@ -378,13 +379,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const det = { E: 0, P: 0, L: 0, G: 0 };
       let n = 0;
       const ing = [];
+      const colLetters = {}; for (const k of KEYS) colLetters[k] = colName(cols[k]);
       for (let q = start + 1; q < it.r; q++) {
         if (!isNum(at(ws, q, 2))) continue;
         n++;
         for (const k of KEYS) det[k] += num(at(ws, q, cols[k])) || 0;
         const per = {}, calc = {};
         for (const k of KEYS) { per[k] = num(at(ws, q, cols[k] - 1)); calc[k] = num(at(ws, q, cols[k])); }
-        ing.push({ row: q, name: norm(at(ws, q, 1)), qty: num(at(ws, q, 2)), per, calc });
+        ing.push({ row: q, name: norm(at(ws, q, 1)), qty: num(at(ws, q, 2)), per, calc, col: colLetters });
       }
       blocks.push({ row: it.r, day, dayInferred, meal: meal || '(chưa có nhãn bữa)', mealInferred, isDay: false, tot: it.vals, miss: !it.allNum, det, nItems: n, ing });
       if (idx >= 0) prevMealIdx = idx;
@@ -770,7 +772,7 @@ function render(){
 
 
 /* ---------- đối chiếu thành phần thực phẩm ---------- */
-const KIND_TXT = { khac:'Khác bảng gốc', thieu:'Không có trong bảng gốc', tinh:'Thành tiền sai' };
+const KIND_TXT = { khac:'Khác bảng gốc', thieu:'Không có trong bảng gốc', tinh:'Kiểm tra công thức' };
 const KIND_CLS = { khac:'kh', thieu:'th', tinh:'tt' };
 const vtxt = (o)=>C.KEYS.map(k=>C.fmt(o[k]||0));
 function foodGroups(){
@@ -788,7 +790,7 @@ function renderFood(){
   const groups=foodGroups();
   const nk=(k)=>R.foodIssues.filter(f=>f.kind===k).length;
   let h='<h3 style="margin:0 0 6px;font-size:15px">Đối chiếu thành phần thực phẩm với bảng gốc</h3>'+
-    '<p class="note" style="margin:0 0 8px">Đã kiểm tra '+R.foodIngCount+' dòng thực phẩm với bảng thành phần thực phẩm gốc nhúng sẵn trong app ('+S.ref.count+' thực phẩm). <b>'+nk('khac')+'</b> dòng có số liệu /100 g khác bảng gốc, <b>'+nk('thieu')+'</b> dòng có tên không có trong bảng gốc, <b>'+nk('tinh')+'</b> dòng có cột thành tiền không bằng số lượng × số liệu /100 g. Các dòng giống nhau được gộp lại.</p>';
+    '<p class="note" style="margin:0 0 8px">Đã kiểm tra '+R.foodIngCount+' dòng thực phẩm với bảng thành phần thực phẩm gốc nhúng sẵn trong app ('+S.ref.count+' thực phẩm). <b>'+nk('khac')+'</b> dòng có số liệu /100 g khác bảng gốc, <b>'+nk('thieu')+'</b> dòng có tên không có trong bảng gốc, <b>'+nk('tinh')+'</b> dòng cần kiểm tra công thức (cột tính không bằng số lượng × số liệu /100 g). Các dòng giống nhau được gộp lại.</p>';
   if(R.foodSpell&&R.foodSpell.length){
     const m=new Map(); for(const f of R.foodSpell){ const k=f.ing.name+'\u0000'+f.ref.name; m.set(k,(m.get(k)||0)+1); }
     h+='<p class="note" style="margin:0 0 8px">Không tính là lỗi: '+R.foodSpell.length+' dòng ghi tên khác chính tả với bảng gốc nhưng số liệu khớp (nên sửa lại tên trong thực đơn): '+[...m].map(([k,n])=>{const [o,r]=k.split('\u0000'); return esc(o)+' &rarr; '+esc(r)+' ('+n+')';}).join('; ')+'.</p>';
@@ -800,7 +802,7 @@ function renderFood(){
     const cells=C.KEYS.map((k,i)=>'<td class="n'+(f.kind==='khac'&&f.diffKeys.includes(k)?' bad':'')+'">'+mv[i]+'</td>').join('')+rv.map(x=>'<td class="n">'+x+'</td>').join('');
     let name=esc(f.ing.name), note='';
     if(f.kind==='thieu') note='<small>'+(f.suggest&&f.suggest.length?'Gần giống trong bảng gốc: '+f.suggest.map(esc).join('; '):'Không tìm thấy tên gần giống')+'</small>';
-    if(f.kind==='tinh') note='<small>'+f.bad.map(k=>'Cột '+k+' ghi '+C.fmt(f.ing.calc[k])+', đúng phải là '+C.fmt(f.ing.qty*(f.ing.per[k]||0)/100)+' (SL '+C.fmt(f.ing.qty)+' g)').join('; ')+'. Kiểm tra công thức ở dòng này.</small>';
+    if(f.kind==='tinh') note='<small>'+f.bad.map(k=>C.KEY_NAME[k]+(f.ing.col?' (cột '+f.ing.col[k]+')':'')+' ghi '+C.fmt(f.ing.calc[k])+', đúng phải là '+C.fmt(f.ing.qty*(f.ing.per[k]||0)/100)+' (SL '+C.fmt(f.ing.qty)+' g)').join('; ')+'. Kiểm tra công thức ở dòng này.</small>';
     const locs=gr.locs.map(l=>l.code+' '+l.day+' '+l.meal+' (dòng '+l.ing.row+')');
     const shown=locs.slice(0,4).join('; ')+(locs.length>4?'; và '+(locs.length-4)+' vị trí khác':'');
     h+='<tr class="lech"><td><span class="tag '+KIND_CLS[f.kind]+'">'+KIND_TXT[f.kind]+'</span></td><td><b>'+name+'</b>'+note+'</td>'+cells+'<td class="n">'+gr.locs.length+'</td><td title="'+esc(locs.join('\n'))+'">'+esc(shown)+'</td></tr>';
@@ -862,7 +864,7 @@ async function exportXlsx(){
     const ordK={khac:0,thieu:1,tinh:2};
     for(const f of [...R.foodIssues].sort((a,b)=>ordK[a.kind]-ordK[b.kind])){
       const note = f.kind==='thieu' ? 'Không có trong bảng gốc'+(f.suggest&&f.suggest.length?'. Gần giống: '+f.suggest.join('; '):'')
-        : f.kind==='tinh' ? f.bad.map(k=>'Cột '+k+' ghi '+C.fmt(f.ing.calc[k])+', đúng phải là '+C.fmt(f.ing.qty*(f.ing.per[k]||0)/100)).join('; ')
+        : f.kind==='tinh' ? f.bad.map(k=>C.KEY_NAME[k]+(f.ing.col?' (cột '+f.ing.col[k]+')':'')+' ghi '+C.fmt(f.ing.calc[k])+', đúng phải là '+C.fmt(f.ing.qty*(f.ing.per[k]||0)/100)).join('; ')
         : 'Khác bảng gốc ở: '+f.diffKeys.join(', ');
       const row=wf.addRow([KIND_TXT[f.kind],f.code,f.day,f.meal,f.ing.row,f.ing.name,f.ing.qty,...C.KEYS.map(k=>f.ing.per[k]==null?'':f.ing.per[k]),...C.KEYS.map(k=>f.ref?(f.ref.per[k]==null?'':f.ref.per[k]):''),note]);
       row.eachCell(c=>{c.border=border;c.fill=fill(ROW);c.alignment={vertical:'top',wrapText:true};});
